@@ -3,8 +3,14 @@
 //! Validates compiled `wasm32v1-none` Soroban NFT contracts against the SEP-50 core standard
 //! and optional Burnable, Enumerable, and ERC-2981 Royalties extensions on Protocol 30.
 
+pub mod report;
 pub mod spec;
 
+pub use report::{
+    classify_verdict, render_inspection, render_spec_catalog, ArtifactMetadata,
+    BatchConformanceReport, CheckResult, CheckStatus, ConformanceReport, ConformanceVerdict,
+    OutputFormat, ReportError, ReportSummary,
+};
 pub use spec::{
     all_sep50_functions, inspect_wasm_interface, lookup_error_code, lookup_requirement,
     parse_contractspec_bytes, sep50_burnable_functions, sep50_core_functions,
