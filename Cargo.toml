@@ -29,6 +29,7 @@ keywords = ["stellar", "soroban", "sep50", "nft", "conformance"]
 categories = ["command-line-utilities", "development-tools::testing", "cryptography::cryptocurrencies"]
 
 [dependencies]
+clap = { version = "4.6", features = ["derive"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

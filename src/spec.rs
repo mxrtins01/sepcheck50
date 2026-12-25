@@ -324,7 +324,7 @@ pub fn sep50_core_functions() -> Vec<FunctionSignatureSpec> {
                 param("live_until_ledger", SpecType::U32),
             ],
             outputs: vec![],
-            summary: "Grants or revokes collection-wide operator approval for `owner`'s tokens.",
+            summary: "Sets or revokes collection-wide operator approval for `owner`'s tokens.",
         },
         FunctionSignatureSpec {
             name: "get_approved",
@@ -563,7 +563,7 @@ pub fn sep50_event_schemas() -> Vec<EventSchemaSpec> {
                 param("operator", SpecType::Address),
                 param("live_until_ledger", SpecType::U32),
             ],
-            summary: "Emitted when operator-wide approval is granted or revoked.",
+            summary: "Emitted when operator-wide approval is set or revoked.",
         },
         EventSchemaSpec {
             event_symbol: "mint",
@@ -895,7 +895,7 @@ pub fn sep50_requirements() -> &'static [RequirementSpec] {
             profile: Sep50Profile::Core,
             category: RequirementCategory::Operator,
             section: "SEP-50 §OperatorApproval",
-            title: "Operator approve_for_all grant and delegation",
+            title: "Operator approve_for_all authorization and delegation",
             assertion: "`approve_for_all(owner, operator, future_ledger)` sets `is_approved_for_all` true and permits operator `approve` and `transfer_from`.",
         },
         RequirementSpec {
