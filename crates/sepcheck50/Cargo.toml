@@ -30,6 +30,10 @@ path = "../../tests/report_model.rs"
 name = "sep50_spec"
 path = "../../tests/sep50_spec.rs"
 
+[[test]]
+name = "host_runner"
+path = "../../tests/host_runner.rs"
+
 [dependencies]
 clap = { workspace = true }
 serde = { workspace = true }

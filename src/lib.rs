@@ -4,6 +4,7 @@
 //! and optional Burnable, Enumerable, and ERC-2981 Royalties extensions on Protocol 30.
 
 pub mod report;
+pub mod runner;
 pub mod spec;
 
 pub use report::{
@@ -11,6 +12,7 @@ pub use report::{
     BatchConformanceReport, CheckResult, CheckStatus, ConformanceReport, ConformanceVerdict,
     OutputFormat, ReportError, ReportSummary,
 };
+pub use runner::{RunOutcome, RunnerConfig, RunnerError, Sep50HostRunner};
 pub use spec::{
     all_sep50_functions, inspect_wasm_interface, lookup_error_code, lookup_requirement,
     parse_contractspec_bytes, sep50_burnable_functions, sep50_core_functions,

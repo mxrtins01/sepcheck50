@@ -186,8 +186,12 @@ impl ReferenceSep50Contract {
     pub fn __constructor(env: Env, uri: String, name: String, symbol: String, admin: Address) {
         validate_and_store_metadata(&env, uri, name, symbol);
         env.storage().instance().set(&StorageKey::Admin, &admin);
-        env.storage().instance().set(&StorageKey::NextTokenId, &0u32);
-        env.storage().instance().set(&StorageKey::TotalSupply, &0u32);
+        env.storage()
+            .instance()
+            .set(&StorageKey::NextTokenId, &0u32);
+        env.storage()
+            .instance()
+            .set(&StorageKey::TotalSupply, &0u32);
 
         let default_royalty = RoyaltyInfo {
             receiver: admin.clone(),
@@ -218,13 +222,15 @@ impl ReferenceSep50Contract {
             .persistent()
             .has(&StorageKey::Owner(candidate))
         {
-            candidate = candidate
-                .checked_add(1)
-                .unwrap_or_else(|| panic_with_error!(&env, NonFungibleTokenError::TokenIDsAreDepleted));
+            candidate = candidate.checked_add(1).unwrap_or_else(|| {
+                panic_with_error!(&env, NonFungibleTokenError::TokenIDsAreDepleted)
+            });
         }
 
         let next = candidate.saturating_add(1);
-        env.storage().instance().set(&StorageKey::NextTokenId, &next);
+        env.storage()
+            .instance()
+            .set(&StorageKey::NextTokenId, &next);
 
         mint_token_internal(&env, &to, candidate);
         candidate
@@ -313,7 +319,9 @@ impl ReferenceSep50Contract {
         };
         env.storage().temporary().set(&key, &entry);
         let live_for = live_until_ledger - env.ledger().sequence();
-        env.storage().temporary().extend_ttl(&key, live_for, live_for);
+        env.storage()
+            .temporary()
+            .extend_ttl(&key, live_for, live_for);
 
         Approve {
             approver,
@@ -343,7 +351,9 @@ impl ReferenceSep50Contract {
         validate_live_until_ledger(&env, live_until_ledger);
         env.storage().temporary().set(&key, &live_until_ledger);
         let live_for = live_until_ledger - env.ledger().sequence();
-        env.storage().temporary().extend_ttl(&key, live_for, live_for);
+        env.storage()
+            .temporary()
+            .extend_ttl(&key, live_for, live_for);
 
         ApproveForAll {
             owner,
@@ -425,9 +435,11 @@ impl ReferenceSep50Contract {
         let Some(token_id) = env.storage().persistent().get::<_, u32>(&key) else {
             panic_with_error!(&env, NonFungibleTokenError::TokenNotFoundInOwnerList);
         };
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+        env.storage().persistent().extend_ttl(
+            &key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_EXTEND_AMOUNT,
+        );
         token_id
     }
 
@@ -437,9 +449,11 @@ impl ReferenceSep50Contract {
         let Some(token_id) = env.storage().persistent().get::<_, u32>(&key) else {
             panic_with_error!(&env, NonFungibleTokenError::TokenNotFoundInGlobalList);
         };
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+        env.storage().persistent().extend_ttl(
+            &key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_EXTEND_AMOUNT,
+        );
         token_id
     }
 
@@ -481,12 +495,7 @@ impl ReferenceSep50Contract {
         (env.current_contract_address(), 0)
     }
 
-    pub fn set_default_royalty(
-        env: Env,
-        receiver: Address,
-        basis_points: u32,
-        operator: Address,
-    ) {
+    pub fn set_default_royalty(env: Env, receiver: Address, basis_points: u32, operator: Address) {
         require_operator_is_admin(&env, &operator);
         bump_instance(&env);
 
@@ -529,9 +538,11 @@ impl ReferenceSep50Contract {
             basis_points,
         };
         env.storage().persistent().set(&key, &info);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+        env.storage().persistent().extend_ttl(
+            &key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_EXTEND_AMOUNT,
+        );
 
         SetTokenRoyalty {
             receiver,
@@ -615,9 +626,11 @@ fn read_metadata(env: &Env) -> Metadata {
 fn read_balance(env: &Env, account: &Address) -> u32 {
     let key = StorageKey::Balance(account.clone());
     if let Some(bal) = env.storage().persistent().get::<_, u32>(&key) {
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+        env.storage().persistent().extend_ttl(
+            &key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_EXTEND_AMOUNT,
+        );
         bal
     } else {
         0
@@ -627,9 +640,11 @@ fn read_balance(env: &Env, account: &Address) -> u32 {
 fn read_owner(env: &Env, token_id: u32) -> Address {
     let key = StorageKey::Owner(token_id);
     if let Some(owner) = env.storage().persistent().get::<_, Address>(&key) {
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+        env.storage().persistent().extend_ttl(
+            &key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_EXTEND_AMOUNT,
+        );
         owner
     } else {
         panic_with_error!(env, NonFungibleTokenError::NonExistentToken);
@@ -691,13 +706,17 @@ fn mint_token_internal(env: &Env, to: &Address, token_id: u32) {
     let owner_key = StorageKey::Owner(token_id);
     let balance_key = StorageKey::Balance(to.clone());
     env.storage().persistent().set(&owner_key, to);
-    env.storage()
-        .persistent()
-        .extend_ttl(&owner_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+    env.storage().persistent().extend_ttl(
+        &owner_key,
+        PERSISTENT_TTL_THRESHOLD,
+        PERSISTENT_EXTEND_AMOUNT,
+    );
     env.storage().persistent().set(&balance_key, &new_balance);
-    env.storage()
-        .persistent()
-        .extend_ttl(&balance_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_EXTEND_AMOUNT);
+    env.storage().persistent().extend_ttl(
+        &balance_key,
+        PERSISTENT_TTL_THRESHOLD,
+        PERSISTENT_EXTEND_AMOUNT,
+    );
 
     add_to_owner_enumeration(env, to, token_id, prev_balance);
     add_to_global_enumeration(env, token_id, prev_supply);
@@ -1019,7 +1038,9 @@ mod tests {
 
         env.ledger().with_mut(|l| l.sequence_number = 1_021);
         assert_eq!(client.get_approved(&t0), None);
-        assert!(client.try_transfer_from(&spender, &alice, &bob, &t0).is_err());
+        assert!(client
+            .try_transfer_from(&spender, &alice, &bob, &t0)
+            .is_err());
 
         // Operator approval grants delegation and transfer_from rights, and 0 revokes.
         client.approve_for_all(&alice, &operator, &1_100);
