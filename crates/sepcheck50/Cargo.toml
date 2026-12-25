@@ -1,0 +1,43 @@
+[package]
+name = "sepcheck50"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+keywords.workspace = true
+categories.workspace = true
+autotests = false
+
+[lib]
+name = "sepcheck50"
+path = "../../src/lib.rs"
+
+[[bin]]
+name = "sepcheck50"
+path = "../../src/main.rs"
+
+[[test]]
+name = "cli"
+path = "../../tests/cli.rs"
+
+[[test]]
+name = "report_model"
+path = "../../tests/report_model.rs"
+
+[[test]]
+name = "sep50_spec"
+path = "../../tests/sep50_spec.rs"
+
+[dependencies]
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+soroban-sdk = { workspace = true, features = ["testutils"] }
+thiserror = { workspace = true }
+wasmparser = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

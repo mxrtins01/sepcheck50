@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["."]
+members = [
+    "crates/sepcheck50",
+    "contracts/ref-sep50",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,37 +11,19 @@ edition = "2021"
 authors = ["Oyin <bridgemedia001@gmail.com>"]
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/mxrtins01/sepcheck50"
-
-[workspace.dependencies]
-soroban-sdk = "30.0.0"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-sha2 = "0.10"
-thiserror = "2.0"
-wasmparser = "0.224.1"
-
-[package]
-name = "sepcheck50"
-version.workspace = true
-edition.workspace = true
-authors.workspace = true
-license.workspace = true
-repository.workspace = true
 description = "SEP-50 Soroban Non-Fungible Token & Royalties Behavioral Conformance Suite"
 keywords = ["stellar", "soroban", "sep50", "nft", "conformance"]
 categories = ["command-line-utilities", "development-tools::testing", "cryptography::cryptocurrencies"]
 
-[dependencies]
+[workspace.dependencies]
 clap = { version = "4.6", features = ["derive"] }
-serde = { workspace = true }
-serde_json = { workspace = true }
-sha2 = { workspace = true }
-soroban-sdk = { workspace = true, features = ["testutils"] }
-thiserror = { workspace = true }
-wasmparser = { workspace = true }
-
-[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+soroban-sdk = "30.0.0"
 tempfile = "3"
+thiserror = "2.0"
+wasmparser = "0.224.1"
 
 [profile.release]
 opt-level = "z"
