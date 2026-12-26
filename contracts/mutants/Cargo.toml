@@ -1,0 +1,21 @@
+[package]
+name = "mutant-sep50"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "../ref-sep50/src/lib.rs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+auth-bypass = []
+missing-event = []
+royalty-overflow = []
+burn-bug = []
+
+[dependencies]
+soroban-sdk = { workspace = true }

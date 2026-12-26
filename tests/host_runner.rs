@@ -53,6 +53,100 @@ fn compiled_ref_sep50_wasm() -> &'static [u8] {
     })
 }
 
+fn compiled_mutant_wasm(feature: &str) -> Vec<u8> {
+    let root = workspace_root();
+    let target_dir = root.join("target/test-wasm");
+    let status = Command::new(env!("CARGO"))
+        .current_dir(&root)
+        .args([
+            "build",
+            "--locked",
+            "--package",
+            "mutant-sep50",
+            "--target",
+            "wasm32v1-none",
+            "--release",
+            "--no-default-features",
+            "--features",
+            feature,
+            "--target-dir",
+        ])
+        .arg(&target_dir)
+        .status()
+        .expect("compile mutant contract");
+    assert!(status.success(), "building {feature} failed");
+    fs::read(target_dir.join("wasm32v1-none/release/mutant_sep50.wasm"))
+        .expect("read compiled mutant WASM")
+}
+
+#[test]
+fn compiled_mutants_fail_only_the_expected_behavioral_rules() {
+    let reference = compiled_ref_sep50_wasm();
+    let config = RunnerConfig::default();
+    let cases: &[(&str, &[&str])] = &[
+        ("auth-bypass", &["SEP50-TRANSFER-01"]),
+        (
+            "missing-event",
+            &["SEP50-TRANSFER-01", "SEP50-TRANSFER-FROM-01"],
+        ),
+        ("royalty-overflow", &["SEP50-ROYALTY-02"]),
+        (
+            "burn-bug",
+            &["SEP50-BURN-01", "SEP50-BURN-02", "SEP50-ENUM-01"],
+        ),
+    ];
+    let fixtures = tempfile::tempdir().unwrap();
+    fs::write(fixtures.path().join("reference.wasm"), reference).unwrap();
+
+    for &(feature, expected) in cases {
+        let wasm = compiled_mutant_wasm(feature);
+        assert_ne!(wasm, reference, "{feature} must differ from reference");
+        assert!(
+            inspect_wasm_interface(&wasm).is_core_compliant(),
+            "{feature} must preserve its interface"
+        );
+        let report = Sep50HostRunner::run_wasm_bytes(&wasm, feature, None, &config);
+        assert_eq!(
+            report.verdict,
+            ConformanceVerdict::NonCompliant,
+            "{}",
+            report.to_text()
+        );
+        assert_eq!(report.failed_rule_ids(), expected, "{}", report.to_text());
+        assert_eq!(report.summary.total_checks, sep50_requirements().len());
+        assert_eq!(
+            report.summary.passed_checks + expected.len(),
+            report.summary.total_checks
+        );
+        fs::write(fixtures.path().join(format!("{feature}.wasm")), wasm).unwrap();
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sepcheck50"))
+        .args(["run", "--wasm"])
+        .arg(fixtures.path())
+        .args(["--format", "json"])
+        .output()
+        .expect("run conformance CLI over compiled fixtures");
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let batch: sepcheck50::BatchConformanceReport = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(batch.total_targets, cases.len() + 1);
+    assert_eq!(batch.compliant_targets, 1);
+    assert_eq!(batch.non_compliant_targets, cases.len());
+    for &(feature, expected) in cases {
+        let report = batch
+            .reports
+            .iter()
+            .find(|report| report.artifact.target_name == feature)
+            .unwrap();
+        assert_eq!(report.failed_rule_ids(), expected);
+    }
+}
+
 /// Replace every exact ASCII byte slice occurrence of `needle` with same-length `replacement`.
 fn patch_same_len_bytes(source: &[u8], needle: &[u8], replacement: &[u8]) -> Vec<u8> {
     assert_eq!(needle.len(), replacement.len());

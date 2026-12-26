@@ -1724,38 +1724,45 @@ fn run_royalty_checks(
     // SEP50-ROYALTY-02: Proportional scaling and non-existent token rejection
     let r_10k = client.royalty_info(t0, 10_000);
     let r_25k = client.royalty_info(t0, 25_000);
+    let large_price = i128::MAX;
+    let r_large = client.royalty_info(t0, large_price);
     let r_missing = client.royalty_info(unminted_id, 10_000);
 
-    match (r_10k, r_25k, r_missing) {
-        (Ok((recv_a, amt_10k)), Ok((recv_b, amt_25k)), Err(missing_err)) => {
+    match (r_10k, r_25k, r_large, r_missing) {
+        (Ok((recv_a, amt_10k)), Ok((recv_b, amt_25k)), Ok((recv_large, amt_large)), Err(missing_err))
+            if (0..=10_000).contains(&amt_10k) => {
             // Because sale_price=10_000 equals the basis-points denominator, amt_10k is the exact bps
             // and 25_000 * bps / 10_000 == (amt_10k * 25_000) / 10_000.
             let expected_25k = (amt_10k * 25_000) / 10_000;
-            if recv_a == recv_b && (amt_25k - expected_25k).abs() <= 1 {
+            let expected_large = (large_price / 10_000) * amt_10k
+                + ((large_price % 10_000) * amt_10k) / 10_000;
+            if recv_a == recv_b && recv_a == recv_large
+                && amt_25k.abs_diff(expected_25k) <= 1
+                && amt_large == expected_large {
                 checks.push(CheckResult::pass(
                     "SEP50-ROYALTY-02",
                     format!(
-                        "royalty scaled linearly (10_000->{amt_10k}, 25_000->{amt_25k}) and rejected unminted token with {missing_err}"
+                        "royalty scaled linearly (10_000->{amt_10k}, 25_000->{amt_25k}, i128::MAX->{amt_large}) and rejected unminted token with {missing_err}"
                     ),
                 ));
             } else {
                 checks.push(CheckResult::fail_mismatch(
                     "SEP50-ROYALTY-02",
                     "royalty_info failed linear scaling or receiver consistency",
-                    format!("receiver match and amount(25_000)~={expected_25k}"),
-                    format!("recv_match={}, amount(25_000)={amt_25k}", recv_a == recv_b),
+                    format!("receiver match, amount(25_000)~={expected_25k}, amount(i128::MAX)={expected_large}"),
+                    format!("recv_match={}, amount(25_000)={amt_25k}, amount(i128::MAX)={amt_large}", recv_a == recv_b && recv_a == recv_large),
                 ));
             }
         }
-        (a, b, Ok(bogus)) => checks.push(CheckResult::fail(
+        (a, b, large, Ok(bogus)) => checks.push(CheckResult::fail(
             "SEP50-ROYALTY-02",
             format!(
-                "royalty_info({unminted_id}) failed to reject unminted token (returned {bogus:?}; 10k={a:?}, 25k={b:?})"
+                "royalty_info({unminted_id}) failed to reject unminted token (returned {bogus:?}; 10k={a:?}, 25k={b:?}, max={large:?})"
             ),
         )),
-        (a, b, c) => checks.push(CheckResult::fail(
+        (a, b, large, c) => checks.push(CheckResult::fail(
             "SEP50-ROYALTY-02",
-            format!("royalty_info scaling check failed (10k={a:?}, 25k={b:?}, missing={c:?})"),
+            format!("royalty_info scaling check failed (10k={a:?}, 25k={b:?}, max={large:?}, missing={c:?})"),
         )),
     }
 

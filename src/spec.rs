@@ -944,7 +944,7 @@ pub fn sep50_requirements() -> &'static [RequirementSpec] {
             category: RequirementCategory::Royalties,
             section: "SEP-50 §Royalties (ERC-2981)",
             title: "Royalty proportional scaling and non-existent token check",
-            assertion: "`royalty_info` scales linearly with `sale_price` and traps when queried for an unminted token ID.",
+            assertion: "`royalty_info` scales linearly with `sale_price`, including `i128::MAX` without overflow, and traps when queried for an unminted token ID.",
         },
         RequirementSpec {
             id: "SEP50-ROYALTY-03",

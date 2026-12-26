@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "crates/sepcheck50",
     "contracts/ref-sep50",
+    "contracts/mutants",
 ]
+default-members = ["crates/sepcheck50", "contracts/ref-sep50"]
 
 [workspace.package]
 version = "0.1.0"

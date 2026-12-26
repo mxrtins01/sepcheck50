@@ -260,6 +260,7 @@ impl ReferenceSep50Contract {
     }
 
     pub fn transfer(env: Env, from: Address, to: Address, token_id: u32) {
+        #[cfg(not(feature = "auth-bypass"))]
         from.require_auth();
         bump_instance(&env);
 
@@ -761,6 +762,7 @@ fn execute_transfer(env: &Env, from: &Address, to: &Address, token_id: u32) {
         add_to_owner_enumeration(env, to, token_id, to_prev);
     }
 
+    #[cfg(not(feature = "missing-event"))]
     Transfer {
         from: from.clone(),
         to: to.clone(),
@@ -785,6 +787,7 @@ fn execute_burn(env: &Env, from: &Address, token_id: u32) {
     env.storage()
         .persistent()
         .remove(&StorageKey::TokenRoyalty(token_id));
+    #[cfg(not(feature = "burn-bug"))]
     env.storage()
         .persistent()
         .remove(&StorageKey::Owner(token_id));
@@ -898,6 +901,9 @@ fn compute_royalty_amount(env: &Env, sale_price: i128, basis_points: u32) -> i12
     }
     let bps = i128::from(basis_points);
     let denom = i128::from(MAX_ROYALTY_BASIS_POINTS);
+    if cfg!(feature = "royalty-overflow") {
+        return sale_price.wrapping_mul(bps) / denom;
+    }
     if let Some(prod) = sale_price.checked_mul(bps) {
         prod / denom
     } else {
@@ -1042,7 +1048,7 @@ mod tests {
             .try_transfer_from(&spender, &alice, &bob, &t0)
             .is_err());
 
-        // Operator approval grants delegation and transfer_from rights, and 0 revokes.
+        // Operator approval enables delegation and transfer_from rights, and 0 revokes.
         client.approve_for_all(&alice, &operator, &1_100);
         assert!(client.is_approved_for_all(&alice, &operator));
         client.approve(&operator, &spender, &t0, &1_100);
