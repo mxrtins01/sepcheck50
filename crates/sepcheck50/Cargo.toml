@@ -34,6 +34,10 @@ path = "../../tests/sep50_spec.rs"
 name = "host_runner"
 path = "../../tests/host_runner.rs"
 
+[[test]]
+name = "oz_external"
+path = "../../tests/oz_external.rs"
+
 [dependencies]
 clap = { workspace = true }
 serde = { workspace = true }
