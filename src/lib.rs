@@ -6,13 +6,14 @@
 pub mod report;
 pub mod runner;
 pub mod spec;
+pub mod wasm_probe;
 
 pub use report::{
     classify_verdict, render_inspection, render_spec_catalog, ArtifactMetadata,
     BatchConformanceReport, CheckResult, CheckStatus, ConformanceReport, ConformanceVerdict,
     OutputFormat, ReportError, ReportSummary,
 };
-pub use runner::{RunOutcome, RunnerConfig, RunnerError, Sep50HostRunner};
+pub use runner::{royalty_amount, RunOutcome, RunnerConfig, RunnerError, Sep50HostRunner};
 pub use spec::{
     all_sep50_functions, inspect_wasm_interface, lookup_error_code, lookup_requirement,
     parse_contractspec_bytes, sep50_burnable_functions, sep50_core_functions,
@@ -22,3 +23,5 @@ pub use spec::{
     RequirementCategory, RequirementSpec, Sep50ErrorSpec, Sep50Profile, SignatureDiagnostic,
     SignatureIssueKind, SpecError, SpecType, SpecValidationSummary, WasmInterfaceInspection,
 };
+
+pub use wasm_probe::{analyze_wasm, WasmFootprint};

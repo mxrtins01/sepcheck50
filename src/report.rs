@@ -655,6 +655,27 @@ pub fn render_inspection(
                 "  WASM     : valid={} | contractenvmetav0={} | contractspecv0={}",
                 inspection.wasm_valid, inspection.has_env_meta, inspection.has_contract_spec
             );
+            if let Some(footprint) = &inspection.footprint {
+                let _ = writeln!(out, "  Footprint: {} imports, {} exports, {} defined functions, {} body bytes, {} data bytes, {} memories, {} tables",
+                    footprint.imports.len(), footprint.exports.len(), footprint.defined_functions,
+                    footprint.function_body_bytes, footprint.data_bytes, footprint.memories.len(), footprint.tables.len());
+                if let Some(protocol) = footprint.protocol {
+                    let _ = writeln!(
+                        out,
+                        "  Protocol : {} (pre-release {})",
+                        protocol.protocol, protocol.pre_release
+                    );
+                }
+                if let Some(error) = &footprint.protocol_error {
+                    let _ = writeln!(out, "  Env Meta : {error}");
+                }
+                for memory in &footprint.memories {
+                    let _ = writeln!(out, "  Memory   : initial={} pages, max={:?}, page size=2^{} bytes, imported={}", memory.initial_pages, memory.maximum_pages, memory.page_size_log2, memory.imported);
+                }
+            }
+            if let Some(error) = &inspection.footprint_error {
+                let _ = writeln!(out, "  Footprint error: {error}");
+            }
             if let Some(err) = &inspection.wasm_error {
                 let _ = writeln!(out, "  WASM Err : {err}");
             }
@@ -703,6 +724,22 @@ pub fn render_inspection(
                 "- **Has `contractspecv0`:** `{}`",
                 inspection.has_contract_spec
             );
+            if let Some(footprint) = &inspection.footprint {
+                let _ = writeln!(out, "- **Static footprint:** {} imports, {} exports, {} defined functions, {} body bytes, {} data bytes, {} memories, {} tables", footprint.imports.len(), footprint.exports.len(), footprint.defined_functions, footprint.function_body_bytes, footprint.data_bytes, footprint.memories.len(), footprint.tables.len());
+                if let Some(protocol) = footprint.protocol {
+                    let _ = writeln!(
+                        out,
+                        "- **Protocol:** {} (pre-release {})",
+                        protocol.protocol, protocol.pre_release
+                    );
+                }
+                if let Some(error) = &footprint.protocol_error {
+                    let _ = writeln!(out, "- **Environment metadata error:** {error}");
+                }
+            }
+            if let Some(error) = &inspection.footprint_error {
+                let _ = writeln!(out, "- **Footprint error:** {error}");
+            }
             if let Some(val) = &inspection.validation {
                 let profiles: Vec<&str> = val
                     .detected_extensions

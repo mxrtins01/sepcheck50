@@ -19,7 +19,16 @@ use soroban_sdk::{
     Address, Bytes, Env, IntoVal, String as SorobanString, Symbol, TryFromVal, Val,
     Vec as SorobanVec,
 };
-use std::collections::BTreeSet;
+#[path = "burnable.rs"]
+mod burnable;
+#[path = "enumerable.rs"]
+mod enumerable;
+#[path = "royalties.rs"]
+mod royalties;
+use burnable::run_burnable_checks;
+use enumerable::verify_enumeration_bijection;
+pub use royalties::royalty_amount;
+use royalties::run_royalty_checks;
 use std::fs;
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -871,6 +880,12 @@ fn execute_wasm_in_soroban_host(
         )
     });
 
+    let initial_enum_error = if extensions.enumerable {
+        verify_enumeration_bijection(&client, &actors, &tokens).err()
+    } else {
+        None
+    };
+
     run_metadata_checks(
         &client,
         config,
@@ -935,7 +950,7 @@ fn execute_wasm_in_soroban_host(
 
     if extensions.enumerable {
         let post_burn_result = verify_enumeration_bijection(&client, &actors, &tokens);
-        match (pre_burn_enum_err, post_burn_result) {
+        match (initial_enum_error.or(pre_burn_enum_err), post_burn_result) {
             (Some(err), _) => checks.push(CheckResult::fail("SEP50-ENUM-01", err)),
             (None, Err(err)) => checks.push(CheckResult::fail("SEP50-ENUM-01", err)),
             (None, Ok(live_count)) => checks.push(CheckResult::pass(
@@ -1673,360 +1688,6 @@ fn run_transfer_from_checks(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_royalty_checks(
-    client: &DynamicSep50Client<'_>,
-    actors: &ScenarioActors,
-    t0: u32,
-    t2: u32,
-    unminted_id: u32,
-    extensions: DetectedExtensions,
-    has_any_royalty_mutator: bool,
-    checks: &mut Vec<CheckResult>,
-    total_events: &mut usize,
-) {
-    // If default royalty starts at 0 and mutators are available, configure a 500 bps baseline first.
-    if extensions.royalty_mutators {
-        if let Ok((_, 0)) = client.royalty_info(t0, 10_000) {
-            if client
-                .set_default_royalty(&actors.treasury, 500, &actors.manager)
-                .is_ok()
-            {
-                *total_events += client.last_events().len();
-            }
-        }
-    }
-
-    // SEP50-ROYALTY-01: Zero-price returns 0 and sale_price bounds 0 <= amount <= sale_price
-    match (client.royalty_info(t0, 0), client.royalty_info(t0, 10_000)) {
-        (Ok((_r0, amt_zero)), Ok((recv, amt_10k))) => {
-            if amt_zero == 0 && (0..=10_000).contains(&amt_10k) {
-                checks.push(CheckResult::pass(
-                    "SEP50-ROYALTY-01",
-                    format!(
-                        "royalty_info({t0}, 0)=0 and royalty_info({t0}, 10_000)={amt_10k} within [0, 10_000] for receiver {recv:?}"
-                    ),
-                ));
-            } else {
-                checks.push(CheckResult::fail_mismatch(
-                    "SEP50-ROYALTY-01",
-                    "royalty_info violated zero-price or sale-price ceiling invariant",
-                    "amount(0)==0 and 0 <= amount(10_000) <= 10_000",
-                    format!("amount(0)={amt_zero}, amount(10_000)={amt_10k}"),
-                ));
-            }
-        }
-        (r0, r1) => checks.push(CheckResult::fail(
-            "SEP50-ROYALTY-01",
-            format!("royalty_info failed on existing token {t0}: zero={r0:?}, 10k={r1:?}"),
-        )),
-    }
-
-    // SEP50-ROYALTY-02: Proportional scaling and non-existent token rejection
-    let r_10k = client.royalty_info(t0, 10_000);
-    let r_25k = client.royalty_info(t0, 25_000);
-    let large_price = i128::MAX;
-    let r_large = client.royalty_info(t0, large_price);
-    let r_missing = client.royalty_info(unminted_id, 10_000);
-
-    match (r_10k, r_25k, r_large, r_missing) {
-        (Ok((recv_a, amt_10k)), Ok((recv_b, amt_25k)), Ok((recv_large, amt_large)), Err(missing_err))
-            if (0..=10_000).contains(&amt_10k) => {
-            // Because sale_price=10_000 equals the basis-points denominator, amt_10k is the exact bps
-            // and 25_000 * bps / 10_000 == (amt_10k * 25_000) / 10_000.
-            let expected_25k = (amt_10k * 25_000) / 10_000;
-            let expected_large = (large_price / 10_000) * amt_10k
-                + ((large_price % 10_000) * amt_10k) / 10_000;
-            if recv_a == recv_b && recv_a == recv_large
-                && amt_25k.abs_diff(expected_25k) <= 1
-                && amt_large == expected_large {
-                checks.push(CheckResult::pass(
-                    "SEP50-ROYALTY-02",
-                    format!(
-                        "royalty scaled linearly (10_000->{amt_10k}, 25_000->{amt_25k}, i128::MAX->{amt_large}) and rejected unminted token with {missing_err}"
-                    ),
-                ));
-            } else {
-                checks.push(CheckResult::fail_mismatch(
-                    "SEP50-ROYALTY-02",
-                    "royalty_info failed linear scaling or receiver consistency",
-                    format!("receiver match, amount(25_000)~={expected_25k}, amount(i128::MAX)={expected_large}"),
-                    format!("recv_match={}, amount(25_000)={amt_25k}, amount(i128::MAX)={amt_large}", recv_a == recv_b && recv_a == recv_large),
-                ));
-            }
-        }
-        (a, b, large, Ok(bogus)) => checks.push(CheckResult::fail(
-            "SEP50-ROYALTY-02",
-            format!(
-                "royalty_info({unminted_id}) failed to reject unminted token (returned {bogus:?}; 10k={a:?}, 25k={b:?}, max={large:?})"
-            ),
-        )),
-        (a, b, large, c) => checks.push(CheckResult::fail(
-            "SEP50-ROYALTY-02",
-            format!("royalty_info scaling check failed (10k={a:?}, 25k={b:?}, max={large:?}, missing={c:?})"),
-        )),
-    }
-
-    if !extensions.royalty_mutators && !has_any_royalty_mutator {
-        return;
-    }
-
-    // SEP50-ROYALTY-03: Per-token override and default fallback
-    let set_def = client.set_default_royalty(&actors.treasury, 600, &actors.manager);
-    *total_events += client.last_events().len();
-    let set_tok = client.set_token_royalty(t0, &actors.artist, 1_250, &actors.manager);
-    *total_events += client.last_events().len();
-    let set_missing = client.set_token_royalty(unminted_id, &actors.artist, 500, &actors.manager);
-
-    let overridden_t0 = client.royalty_info(t0, 10_000);
-    let untouched_t2 = client.royalty_info(t2, 10_000);
-
-    let rem_tok = client.remove_token_royalty(t0, &actors.manager);
-    *total_events += client.last_events().len();
-    let restored_t0 = client.royalty_info(t0, 10_000);
-
-    if set_def.is_ok()
-        && set_tok.is_ok()
-        && set_missing.is_err()
-        && overridden_t0 == Ok((actors.artist.clone(), 1_250))
-        && untouched_t2 == Ok((actors.treasury.clone(), 600))
-        && rem_tok.is_ok()
-        && restored_t0 == Ok((actors.treasury.clone(), 600))
-    {
-        checks.push(CheckResult::pass(
-            "SEP50-ROYALTY-03",
-            "per-token royalty (1250 bps) overrode collection default (600 bps) and remove_token_royalty restored fallback",
-        ));
-    } else {
-        checks.push(CheckResult::fail(
-            "SEP50-ROYALTY-03",
-            format!(
-                "royalty override/fallback mismatch (set_def={set_def:?}, set_tok={set_tok:?}, set_missing={set_missing:?}, t0={overridden_t0:?}, t2={untouched_t2:?}, rem={rem_tok:?}, restored={restored_t0:?})"
-            ),
-        ));
-    }
-
-    // SEP50-ROYALTY-04: Basis-points ceiling (> 10_000 rejected, == 10_000 accepted)
-    let over_default = client.set_default_royalty(&actors.treasury, 10_001, &actors.manager);
-    let over_token = client.set_token_royalty(t0, &actors.artist, 25_000, &actors.manager);
-    let unchanged = client.royalty_info(t0, 10_000) == Ok((actors.treasury.clone(), 600));
-
-    let max_boundary_ok = client
-        .set_token_royalty(t0, &actors.artist, 10_000, &actors.manager)
-        .is_ok()
-        && client.royalty_info(t0, 10_000) == Ok((actors.artist.clone(), 10_000));
-    *total_events += client.last_events().len();
-    let _ = client.remove_token_royalty(t0, &actors.manager);
-    *total_events += client.last_events().len();
-
-    if over_default.is_err() && over_token.is_err() && unchanged && max_boundary_ok {
-        checks.push(CheckResult::pass(
-            "SEP50-ROYALTY-04",
-            "rejected >10_000 bps in set_default_royalty and set_token_royalty while accepting exact 10_000 bps ceiling",
-        ));
-    } else {
-        checks.push(CheckResult::fail(
-            "SEP50-ROYALTY-04",
-            format!(
-                "royalty ceiling enforcement failed (over_default={over_default:?}, over_token={over_token:?}, unchanged={unchanged}, max_10000_ok={max_boundary_ok})"
-            ),
-        ));
-    }
-}
-
-fn run_burnable_checks(
-    client: &DynamicSep50Client<'_>,
-    actors: &ScenarioActors,
-    t2: u32,
-    t3: u32,
-    unminted_id: u32,
-    checks: &mut Vec<CheckResult>,
-    total_events: &mut usize,
-) {
-    // SEP50-BURN-01: Owner burn auth, balance decrement, event, and post-burn non-existence
-    let pre_bal = client.balance(&actors.alice).unwrap_or(0);
-
-    client.env.mock_auths(&[]);
-    let unauth_burn = client.burn(&actors.alice, t2);
-    client.env.mock_all_auths();
-
-    let wrong_owner_burn = client.burn(&actors.stranger, t2);
-    let missing_burn = client.burn(&actors.alice, unminted_id);
-
-    if unauth_burn.is_ok() {
-        checks.push(CheckResult::fail(
-            "SEP50-BURN-01",
-            "burn succeeded without `from.require_auth()`",
-        ));
-    } else if wrong_owner_burn.is_ok() || missing_burn.is_ok() {
-        checks.push(CheckResult::fail(
-            "SEP50-BURN-01",
-            format!(
-                "burn accepted wrong owner or unminted token (wrong_owner={wrong_owner_burn:?}, missing={missing_burn:?})"
-            ),
-        ));
-    } else {
-        let burn_res = client.burn(&actors.alice, t2);
-        let auth_ok = client.recorded_root_signer(&actors.alice, "burn");
-        let events = client.last_events();
-        *total_events += events.len();
-        let event_ok = has_burn_event(client.env, &events, &actors.alice, t2);
-        let bal_ok = client.balance(&actors.alice) == Ok(pre_bal.saturating_sub(1));
-        let gone_ok = client.owner_of(t2).is_err() && client.token_uri(t2).is_err();
-
-        if burn_res.is_ok() && auth_ok && event_ok && bal_ok && gone_ok {
-            checks.push(CheckResult::pass(
-                "SEP50-BURN-01",
-                format!(
-                    "burn({t2}) enforced owner auth, decremented balance to {}, emitted burn event, and invalidated owner_of/token_uri",
-                    pre_bal.saturating_sub(1)
-                ),
-            ));
-        } else {
-            checks.push(CheckResult::fail(
-                "SEP50-BURN-01",
-                format!(
-                    "burn defect (res={burn_res:?}, auth={auth_ok}, event={event_ok}, bal_ok={bal_ok}, gone_ok={gone_ok})"
-                ),
-            ));
-        }
-    }
-
-    // SEP50-BURN-02: Approved burn_from and unauthorized burn_from rejection
-    let pre_bf_bal = client.balance(&actors.alice).unwrap_or(0);
-    let unapproved_bf = client.burn_from(&actors.stranger, &actors.alice, t3);
-
-    let exp = client.env.ledger().sequence() + 40;
-    let app_ok = client
-        .approve(&actors.alice, &actors.spender, t3, exp)
-        .is_ok();
-    *total_events += client.last_events().len();
-
-    client.env.mock_auths(&[]);
-    let unauth_bf = client.burn_from(&actors.spender, &actors.alice, t3);
-    client.env.mock_all_auths();
-
-    if unapproved_bf.is_ok() || unauth_bf.is_ok() {
-        checks.push(CheckResult::fail(
-            "SEP50-BURN-02",
-            format!(
-                "burn_from allowed unapproved caller or missing spender auth (unapproved={unapproved_bf:?}, unauth={unauth_bf:?})"
-            ),
-        ));
-    } else {
-        let bf_res = client.burn_from(&actors.spender, &actors.alice, t3);
-        let auth_ok = client.recorded_root_signer(&actors.spender, "burn_from");
-        let events = client.last_events();
-        *total_events += events.len();
-        let event_ok = has_burn_event(client.env, &events, &actors.alice, t3);
-        let bal_ok = client.balance(&actors.alice) == Ok(pre_bf_bal.saturating_sub(1));
-        let gone_ok = client.owner_of(t3).is_err();
-
-        if app_ok && bf_res.is_ok() && auth_ok && event_ok && bal_ok && gone_ok {
-            checks.push(CheckResult::pass(
-                "SEP50-BURN-02",
-                format!(
-                    "burn_from({t3}) rejected unapproved spender, enforced spender auth, emitted burn event, and destroyed token"
-                ),
-            ));
-        } else {
-            checks.push(CheckResult::fail(
-                "SEP50-BURN-02",
-                format!(
-                    "burn_from defect (app={app_ok}, res={bf_res:?}, auth={auth_ok}, event={event_ok}, bal_ok={bal_ok}, gone={gone_ok})"
-                ),
-            ));
-        }
-    }
-}
-
-/// Verify global (`total_supply`, `get_token_id`) and owner (`get_owner_token_id`) bijection.
-fn verify_enumeration_bijection(
-    client: &DynamicSep50Client<'_>,
-    actors: &ScenarioActors,
-    candidate_tokens: &[u32],
-) -> Result<u32, String> {
-    let mut live_by_owner_of = BTreeSet::new();
-    for &tid in candidate_tokens {
-        if client.owner_of(tid).is_ok() {
-            live_by_owner_of.insert(tid);
-        }
-    }
-
-    let supply = client
-        .total_supply()
-        .map_err(|e| format!("total_supply() failed: {e}"))?;
-    if supply as usize != live_by_owner_of.len() {
-        return Err(format!(
-            "total_supply() returned {supply}, expected {} live tokens",
-            live_by_owner_of.len()
-        ));
-    }
-
-    let mut global_set = BTreeSet::new();
-    for idx in 0..supply {
-        let tid = client
-            .get_token_id(idx)
-            .map_err(|e| format!("get_token_id({idx}) failed within 0..{supply}: {e}"))?;
-        if !global_set.insert(tid) {
-            return Err(format!(
-                "duplicate token_id {tid} in global enumeration at index {idx}"
-            ));
-        }
-    }
-    if client.get_token_id(supply).is_ok() {
-        return Err(format!(
-            "out-of-bounds get_token_id({supply}) succeeded when total_supply={supply}"
-        ));
-    }
-    if global_set != live_by_owner_of {
-        return Err(format!(
-            "global enumeration {global_set:?} diverged from live tokens {live_by_owner_of:?}"
-        ));
-    }
-
-    let mut union_owner_sets = BTreeSet::new();
-    for holder in [
-        &actors.alice,
-        &actors.bob,
-        &actors.spender,
-        &actors.operator,
-        &actors.stranger,
-    ] {
-        let bal = client
-            .balance(holder)
-            .map_err(|e| format!("balance query failed during enumeration check: {e}"))?;
-        let mut local_set = BTreeSet::new();
-        for idx in 0..bal {
-            let tid = client
-                .get_owner_token_id(holder, idx)
-                .map_err(|e| format!("get_owner_token_id(idx={idx}, bal={bal}) failed: {e}"))?;
-            if client.owner_of(tid).as_ref() != Ok(holder) {
-                return Err(format!(
-                    "get_owner_token_id returned token {tid} whose owner_of does not match holder"
-                ));
-            }
-            if !local_set.insert(tid) || !union_owner_sets.insert(tid) {
-                return Err(format!(
-                    "duplicate token_id {tid} encountered across owner enumeration lists"
-                ));
-            }
-        }
-        if client.get_owner_token_id(holder, bal).is_ok() {
-            return Err(format!(
-                "out-of-bounds get_owner_token_id(index={bal}) succeeded when balance={bal}"
-            ));
-        }
-    }
-
-    if union_owner_sets != global_set {
-        return Err(format!(
-            "owner enumeration union {union_owner_sets:?} did not match global enumeration {global_set:?}"
-        ));
-    }
-
-    Ok(supply)
-}
-
 // ============================================================================
 // XDR Contract Event Decoders (`#[contractevent]` Map & Tuple/Scalar formats)
 // ============================================================================

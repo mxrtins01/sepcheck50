@@ -1377,6 +1377,10 @@ pub struct WasmInterfaceInspection {
     pub spec_decode_error: Option<String>,
     pub exported_functions: Vec<String>,
     pub validation: Option<SpecValidationSummary>,
+    #[serde(default)]
+    pub footprint: Option<crate::wasm_probe::WasmFootprint>,
+    #[serde(default)]
+    pub footprint_error: Option<String>,
 }
 
 impl WasmInterfaceInspection {
@@ -1463,15 +1467,25 @@ pub fn inspect_wasm_interface(wasm_bytes: &[u8]) -> WasmInterfaceInspection {
         None
     };
 
+    let (footprint, footprint_error) = if wasm_valid && parse_err.is_none() {
+        match crate::wasm_probe::analyze_validated_wasm(wasm_bytes) {
+            Ok(value) => (Some(value), None),
+            Err(error) => (None, Some(error)),
+        }
+    } else {
+        (None, None)
+    };
     WasmInterfaceInspection {
         byte_size,
         sha256,
-        wasm_valid: wasm_valid && parse_err.is_none(),
-        wasm_error: wasm_error.or(parse_err),
+        wasm_valid: wasm_valid && parse_err.is_none() && footprint_error.is_none(),
+        wasm_error: wasm_error.or(parse_err).or_else(|| footprint_error.clone()),
         has_env_meta,
         has_contract_spec,
         spec_decode_error,
         exported_functions,
         validation,
+        footprint,
+        footprint_error,
     }
 }

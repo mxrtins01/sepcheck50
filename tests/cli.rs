@@ -109,6 +109,18 @@ fn inspect_and_run_validate_compiled_ref_sep50_wasm_across_formats() {
     assert!(inspect_out.status.success());
     let inspect_json: Value = serde_json::from_slice(&inspect_out.stdout).unwrap();
     assert_eq!(inspect_json["wasm_valid"], true);
+    assert_eq!(inspect_json["footprint"]["protocol"]["protocol"], 30);
+    assert!(
+        inspect_json["footprint"]["defined_functions"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert!(!inspect_json["footprint"]["imports"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
     assert_eq!(inspect_json["has_contract_spec"], true);
 
     let run_out = cli(&[

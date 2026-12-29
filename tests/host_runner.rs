@@ -511,3 +511,165 @@ fn directory_batch_runner_aggregates_single_and_multi_wasm_targets() {
     assert_eq!(batch.reports[0].artifact.target_name, "01_ref_sep50");
     assert_eq!(batch.reports[1].artifact.target_name, "02_broken_export");
 }
+
+mod extension_properties {
+    use super::compiled_ref_sep50_wasm;
+    use num_bigint::BigUint;
+    use proptest::prelude::*;
+    use sepcheck50::royalty_amount;
+    use soroban_sdk::{
+        testutils::{Address as _, EnvTestConfig},
+        Address, Env, IntoVal, String as SorobanString, Symbol, Val, Vec as SVec,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn fixture() -> (Env, Address, Address, [Address; 3]) {
+        let mut env = Env::default();
+        env.set_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let holders = [
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+        ];
+        let contract = env.register(
+            compiled_ref_sep50_wasm(),
+            (
+                SorobanString::from_str(&env, "https://example.test/"),
+                SorobanString::from_str(&env, "Collection"),
+                SorobanString::from_str(&env, "NFT"),
+                admin.clone(),
+            ),
+        );
+        (env, contract, admin, holders)
+    }
+
+    fn invoke<T: soroban_sdk::TryFromVal<Env, Val>>(
+        env: &Env,
+        contract: &Address,
+        method: &str,
+        args: &[Val],
+    ) -> T {
+        env.invoke_contract(
+            contract,
+            &Symbol::new(env, method),
+            SVec::from_slice(env, args),
+        )
+    }
+
+    fn rejects<T: soroban_sdk::TryFromVal<Env, Val>>(
+        env: &Env,
+        contract: &Address,
+        method: &str,
+        args: &[Val],
+    ) -> bool {
+        env.try_invoke_contract::<T, soroban_sdk::Error>(
+            contract,
+            &Symbol::new(env, method),
+            SVec::from_slice(env, args),
+        )
+        .is_err()
+    }
+
+    fn expected_royalty(price: i128, bps: u32) -> i128 {
+        let value = BigUint::from(price as u128) * BigUint::from(bps) / BigUint::from(10_000u32);
+        i128::try_from(value).unwrap()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 128, failure_persistence: None, ..ProptestConfig::default() })]
+        #[test]
+        fn royalty_formula_matches_wide_integer_oracle(price in 0i128..=i128::MAX, bps in 0u32..=10_000) {
+            prop_assert_eq!(royalty_amount(price, bps), Some(expected_royalty(price,bps)));
+            prop_assert_eq!(royalty_amount(i128::MAX, bps), Some(expected_royalty(i128::MAX,bps)));
+            prop_assert_eq!(royalty_amount(price, 10_001), None);
+            prop_assert_eq!(royalty_amount(-1, bps), None);
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 24, failure_persistence: None, ..ProptestConfig::default() })]
+        #[test]
+        fn compiled_royalty_override_and_fallback_match_wide_oracle(
+            price in prop_oneof![Just(0i128), Just(1i128), Just(i128::MAX), 0i128..=i128::MAX],
+            bps in prop_oneof![Just(0u32), Just(10_000u32), 0u32..=10_000],
+            token in any::<u32>(),
+        ) {
+            let (env, contract, admin, holders) = fixture();
+            let [owner, receiver, fallback] = holders;
+            invoke::<()>(&env, &contract, "mint_with_id", &[owner.into_val(&env), token.into_val(&env)]);
+            invoke::<()>(&env, &contract, "set_default_royalty", &[fallback.clone().into_val(&env), 375u32.into_val(&env), admin.clone().into_val(&env)]);
+            invoke::<()>(&env, &contract, "set_token_royalty", &[token.into_val(&env), receiver.clone().into_val(&env), bps.into_val(&env), admin.clone().into_val(&env)]);
+            let args = [token.into_val(&env), price.into_val(&env)];
+            prop_assert_eq!(invoke::<(Address, i128)>(&env, &contract, "royalty_info", &args), (receiver, expected_royalty(price,bps)));
+            prop_assert!(rejects::<()>(&env, &contract, "set_token_royalty", &[token.into_val(&env), fallback.clone().into_val(&env), u32::MAX.into_val(&env), admin.clone().into_val(&env)]));
+            prop_assert_eq!(invoke::<(Address, i128)>(&env, &contract, "royalty_info", &args).1, expected_royalty(price,bps));
+            invoke::<()>(&env, &contract, "remove_token_royalty", &[token.into_val(&env), admin.into_val(&env)]);
+            prop_assert_eq!(invoke::<(Address, i128)>(&env, &contract, "royalty_info", &args), (fallback, expected_royalty(price,375)));
+            prop_assert!(rejects::<(Address,i128)>(&env, &contract, "royalty_info", &[token.into_val(&env), (-1i128).into_val(&env)]));
+        }
+
+        #[test]
+        fn compiled_enumeration_and_burns_match_model(
+            ids in prop::collection::btree_set(any::<u32>(), 3..7),
+            operations in prop::collection::vec((any::<u8>(), 0u8..4), 4..18),
+        ) {
+            let (env, contract, _, holders) = fixture();
+            let ids: Vec<_> = ids.into_iter().collect();
+            let mut model = BTreeMap::new();
+            for (i, &id) in ids.iter().enumerate() {
+                let owner = i % holders.len();
+                invoke::<()>(&env, &contract, "mint_with_id", &[holders[owner].clone().into_val(&env), id.into_val(&env)]);
+                model.insert(id, owner);
+            }
+            for (position, action) in operations {
+                let id = ids[usize::from(position) % ids.len()];
+                if let Some(&owner) = model.get(&id) {
+                    let address = &holders[owner];
+                    match action {
+                        0 | 1 => {
+                            let to = if action == 0 { owner } else { (owner + 1) % holders.len() };
+                            invoke::<()>(&env, &contract, "transfer", &[address.clone().into_val(&env), holders[to].clone().into_val(&env), id.into_val(&env)]);
+                            model.insert(id, to);
+                        }
+                        2 => {
+                            invoke::<()>(&env, &contract, "burn", &[address.clone().into_val(&env), id.into_val(&env)]);
+                            model.remove(&id);
+                            prop_assert!(rejects::<()>(&env, &contract, "burn", &[address.clone().into_val(&env), id.into_val(&env)]));
+                        }
+                        _ => {
+                            let spender = &holders[(owner + 1) % holders.len()];
+                            prop_assert!(rejects::<()>(&env, &contract, "burn_from", &[spender.clone().into_val(&env), address.clone().into_val(&env), id.into_val(&env)]));
+                            invoke::<()>(&env, &contract, "approve", &[address.clone().into_val(&env), spender.clone().into_val(&env), id.into_val(&env), 100u32.into_val(&env)]);
+                            invoke::<()>(&env, &contract, "burn_from", &[spender.clone().into_val(&env), address.clone().into_val(&env), id.into_val(&env)]);
+                            model.remove(&id);
+                        }
+                    }
+                }
+                let supply = invoke::<u32>(&env, &contract, "total_supply", &[]);
+                prop_assert_eq!(supply as usize, model.len());
+                let global: BTreeSet<_> = (0..supply).map(|i| invoke::<u32>(&env, &contract, "get_token_id", &[i.into_val(&env)])).collect();
+                prop_assert_eq!(global, model.keys().copied().collect::<BTreeSet<_>>());
+                prop_assert!(rejects::<u32>(&env, &contract, "get_token_id", &[supply.into_val(&env)]));
+                for (owner, address) in holders.iter().enumerate() {
+                    let expected: BTreeSet<_> = model.iter().filter(|(_, o)| **o == owner).map(|(&id, _)| id).collect();
+                    let balance = invoke::<u32>(&env, &contract, "balance", &[address.clone().into_val(&env)]);
+                    prop_assert_eq!(balance as usize, expected.len());
+                    let actual: BTreeSet<_> = (0..balance).map(|i| invoke::<u32>(&env, &contract, "get_owner_token_id", &[address.clone().into_val(&env), i.into_val(&env)])).collect();
+                    prop_assert_eq!(actual, expected);
+                    prop_assert!(rejects::<u32>(&env, &contract, "get_owner_token_id", &[address.clone().into_val(&env), balance.into_val(&env)]));
+                }
+                for &id in &ids {
+                    if let Some(&owner) = model.get(&id) {
+                        prop_assert_eq!(invoke::<Address>(&env, &contract, "owner_of", &[id.into_val(&env)]), holders[owner].clone());
+                    } else {
+                        prop_assert!(rejects::<Address>(&env, &contract, "owner_of", &[id.into_val(&env)]));
+                    }
+                }
+            }
+        }
+    }
+}

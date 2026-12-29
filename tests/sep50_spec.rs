@@ -255,3 +255,69 @@ fn inspect_wasm_interface_handles_invalid_and_minimal_wasm_binaries() {
     assert!(!empty_report.has_contract_spec);
     assert!(!empty_report.is_core_compliant());
 }
+
+#[test]
+fn wasm_inventory_measures_sections_imports_exports_and_declared_limits() {
+    use sepcheck50::wasm_probe::{analyze_wasm, WasmExternalKind};
+    fn section(wasm: &mut Vec<u8>, id: u8, payload: &[u8]) {
+        assert!(payload.len() < 128);
+        wasm.extend([id, payload.len() as u8]);
+        wasm.extend(payload);
+    }
+    fn metadata(wasm: &mut Vec<u8>, data: &[u8]) {
+        let name = b"contractenvmetav0";
+        let mut payload = vec![name.len() as u8];
+        payload.extend(name);
+        payload.extend(data);
+        section(wasm, 0, &payload);
+    }
+    let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+    section(&mut wasm, 1, &[1, 0x60, 0, 0]); // () -> ()
+    section(&mut wasm, 2, &[1, 1, b'e', 1, b'f', 0, 0]);
+    section(&mut wasm, 3, &[1, 0]);
+    section(&mut wasm, 4, &[1, 0x70, 0, 1]);
+    section(&mut wasm, 5, &[1, 1, 1, 2]);
+    section(
+        &mut wasm,
+        7,
+        &[3, 1, b'f', 0, 1, 3, b'm', b'e', b'm', 2, 0, 1, b't', 1, 0],
+    );
+    section(&mut wasm, 10, &[1, 2, 0, 0x0b]);
+    section(&mut wasm, 11, &[1, 0, 0x41, 0, 0x0b, 3, 1, 2, 3]);
+    let env_meta = [0, 0, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0];
+    metadata(&mut wasm, &env_meta);
+    let footprint = analyze_wasm(&wasm).unwrap();
+    assert_eq!(footprint.imports.len(), 1);
+    assert_eq!(footprint.imports[0].module, "e");
+    assert_eq!(footprint.imports[0].kind, WasmExternalKind::Function);
+    assert_eq!(footprint.exports.len(), 3);
+    assert_eq!(footprint.exports[0].index, 1);
+    assert_eq!(footprint.exports[1].kind, WasmExternalKind::Memory);
+    assert_eq!(footprint.exports[2].kind, WasmExternalKind::Table);
+    assert_eq!(footprint.defined_functions, 1);
+    assert_eq!(footprint.function_body_bytes, 2);
+    assert_eq!(footprint.data_segments, 1);
+    assert_eq!(footprint.data_bytes, 3);
+    assert_eq!(footprint.memories[0].initial_pages, 1);
+    assert_eq!(footprint.memories[0].maximum_pages, Some(2));
+    assert_eq!(footprint.memories[0].page_size_log2, 16);
+    assert_eq!(footprint.tables[0].initial_elements, 1);
+    assert_eq!(footprint.protocol.unwrap().protocol, 30);
+    assert_eq!(footprint.custom_sections[0].data_bytes, 12);
+    assert_eq!(inspect_wasm_interface(&wasm).footprint, Some(footprint));
+
+    metadata(&mut wasm, &env_meta);
+    let duplicate = analyze_wasm(&wasm).unwrap();
+    assert!(duplicate.protocol.is_none());
+    assert!(duplicate.protocol_error.unwrap().contains("duplicate"));
+    assert!(analyze_wasm(&wasm[..wasm.len() - 1]).is_err());
+    assert!(inspect_wasm_interface(&wasm[..wasm.len() - 1])
+        .footprint
+        .is_none());
+
+    let mut malformed = b"\0asm\x01\0\0\0".to_vec();
+    metadata(&mut malformed, &[0, 1]);
+    let invalid_meta = analyze_wasm(&malformed).unwrap();
+    assert!(invalid_meta.protocol.is_none());
+    assert!(invalid_meta.protocol_error.is_some());
+}
