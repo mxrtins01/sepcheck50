@@ -1687,7 +1687,6 @@ fn run_transfer_from_checks(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 // ============================================================================
 // XDR Contract Event Decoders (`#[contractevent]` Map & Tuple/Scalar formats)
 // ============================================================================

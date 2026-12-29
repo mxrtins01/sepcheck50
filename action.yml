@@ -1,0 +1,67 @@
+name: SEP-50 conformance
+description: Run the sepcheck50 SEP-50 NFT and royalties conformance suite against compiled Soroban WASM contracts.
+author: mxrtins01
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  wasm:
+    description: Path to a compiled .wasm contract or a directory of .wasm files.
+    required: true
+  format:
+    description: Report format (text, json, markdown).
+    required: false
+    default: text
+  base-uri:
+    description: Base URI passed to contracts whose constructor takes a uri.
+    required: false
+    default: https://sep50.stellar.example/meta/
+  version:
+    description: sepcheck50 version to install from crates.io. Empty builds the action's own checkout.
+    required: false
+    default: ""
+
+outputs:
+  report:
+    description: Path of the written conformance report.
+    value: ${{ steps.run.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      shell: bash
+      run: rustup toolchain install 1.95.0 --profile minimal
+
+    - name: Install sepcheck50
+      shell: bash
+      env:
+        SEPCHECK50_VERSION: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$SEPCHECK50_VERSION" ]]; then
+          cargo +1.95.0 install sepcheck50 --locked --version "$SEPCHECK50_VERSION" --root "$RUNNER_TEMP/sepcheck50"
+        else
+          cargo +1.95.0 install --locked --path "$ACTION_PATH/crates/sepcheck50" --root "$RUNNER_TEMP/sepcheck50"
+        fi
+        echo "$RUNNER_TEMP/sepcheck50/bin" >> "$GITHUB_PATH"
+
+    - name: Run conformance checks
+      id: run
+      shell: bash
+      env:
+        WASM: ${{ inputs.wasm }}
+        FORMAT: ${{ inputs.format }}
+        BASE_URI: ${{ inputs.base-uri }}
+      run: |
+        set -euo pipefail
+        report="$RUNNER_TEMP/sepcheck50-report.$FORMAT"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        status=0
+        sepcheck50 run --wasm "$WASM" --format "$FORMAT" --base-uri "$BASE_URI" | tee "$report" || status=$?
+        if [[ "$FORMAT" == markdown ]]; then
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$status"

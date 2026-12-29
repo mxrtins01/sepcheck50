@@ -42,6 +42,10 @@ path = "../../tests/oz_external.rs"
 name = "testnet_script"
 path = "../../tests/testnet_script.rs"
 
+[[test]]
+name = "automation"
+path = "../../tests/automation.rs"
+
 [dependencies]
 clap = { workspace = true }
 serde = { workspace = true }
