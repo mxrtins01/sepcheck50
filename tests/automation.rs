@@ -373,3 +373,49 @@ fn executing_composite_install_step_resolves_local_crates_io_and_git_fallback() 
         .expect("run malformed version check");
     assert_eq!(bad_out.status.code(), Some(2));
 }
+
+#[test]
+fn release_docs_and_licenses_match_manifest_and_recorded_testnet_sample() {
+    let readme = read("README.md");
+    let changelog = read("CHANGELOG.md");
+    let apache = read("LICENSE-APACHE");
+    let mit = read("LICENSE-MIT");
+
+    assert!(apache.contains("Apache License") && apache.contains("Version 2.0"));
+    assert!(mit.contains("MIT License") && mit.contains("Permission is hereby granted"));
+
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        changelog.contains(&format!("## [{version}]")),
+        "CHANGELOG.md missing section for {version}"
+    );
+    for doc_link in [
+        "LICENSE-APACHE",
+        "LICENSE-MIT",
+        "contracts/mutants/README.md",
+        "docs/extension-probes.md",
+    ] {
+        assert!(
+            readme.contains(doc_link),
+            "README.md missing link to {doc_link}"
+        );
+        assert!(
+            root().join(doc_link).is_file(),
+            "broken link target {doc_link}"
+        );
+    }
+
+    let sample: serde_json::Value =
+        serde_json::from_str(&read("tests/data/testnet_rpc_sample.json")).unwrap();
+    let contract_id = sample["contract_id"]
+        .as_str()
+        .expect("recorded contract_id");
+    assert!(
+        readme.contains(contract_id),
+        "README.md Testnet contract ID drifted from recorded sample ({contract_id})"
+    );
+    assert!(
+        changelog.contains(contract_id),
+        "CHANGELOG.md Testnet contract ID drifted from recorded sample ({contract_id})"
+    );
+}

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 homepage = "https://github.com/mxrtins01/sepcheck50"
 documentation = "https://docs.rs/sepcheck50"
+readme = "README.md"
 description.workspace = true
 keywords.workspace = true
 categories.workspace = true
