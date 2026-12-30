@@ -54,6 +54,13 @@ fn committed_sample_passes_the_offline_check() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("fixture OK"));
+
+    let value = sample();
+    assert_eq!(value["network"]["result"]["protocolVersion"], 30);
+    assert_eq!(value["latest_ledger"]["result"]["protocolVersion"], 30);
+    let contract_id = value["contract_id"].as_str().expect("recorded contract_id");
+    assert_eq!(contract_id.len(), 56);
+    assert!(contract_id.starts_with('C'));
 }
 
 #[test]
@@ -95,10 +102,50 @@ fn public_network_passphrase_is_rejected() {
 }
 
 #[test]
-fn zero_ledger_sequence_is_rejected() {
+fn pre_protocol_30_responses_are_rejected() {
+    let (ok, err) = check_mutated(|v| v["network"]["result"]["protocolVersion"] = 25.into());
+    assert!(!ok);
+    assert!(err.contains("protocolVersion must be >= 30"), "{err}");
+
+    let (ok, err) = check_mutated(|v| v["latest_ledger"]["result"]["protocolVersion"] = 29.into());
+    assert!(!ok);
+    assert!(err.contains("protocolVersion must be >= 30"), "{err}");
+}
+
+#[test]
+fn zero_ledger_sequence_and_synthetic_ledger_hash_are_rejected() {
     let (ok, err) = check_mutated(|v| v["latest_ledger"]["result"]["sequence"] = 0.into());
     assert!(!ok);
     assert!(err.contains("positive sequence"), "{err}");
+
+    let (ok, err) = check_mutated(|v| {
+        v["latest_ledger"]["result"]["id"] =
+            "0000000000000000000000000000000000000000000000000000000000000000".into()
+    });
+    assert!(!ok);
+    assert!(err.contains("ledger id is missing or synthetic"), "{err}");
+}
+
+#[test]
+fn missing_or_placeholder_contract_and_owner_addresses_are_rejected() {
+    let (ok, err) = check_mutated(|v| {
+        v.as_object_mut().unwrap().remove("contract_id");
+    });
+    assert!(!ok);
+    assert!(err.contains("contract_id"), "{err}");
+
+    let placeholder_contract = format!("C{}", "A".repeat(55));
+    let (ok, err) = check_mutated(|v| v["contract_id"] = placeholder_contract.into());
+    assert!(!ok);
+    assert!(err.contains("contract_id"), "{err}");
+
+    let placeholder_owner = format!("\"G{}\"", "A".repeat(55));
+    let (ok, err) = check_mutated(|v| v["reads"]["owner_of"] = placeholder_owner.into());
+    assert!(!ok);
+    assert!(
+        err.contains("owner_of is not a real Stellar account"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -140,6 +187,10 @@ fn missing_and_malformed_files_fail_cleanly() {
 #[test]
 fn unknown_arguments_print_usage() {
     let out = script(&["--bogus"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
+
+    let out = script(&["--record"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
 }

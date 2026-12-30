@@ -1,12 +1,41 @@
 {
-  "health": {"jsonrpc": "2.0", "id": 1, "result": {"status": "healthy", "latestLedger": 1650321, "oldestLedger": 1633041, "ledgerRetentionWindow": 17281}},
-  "network": {"jsonrpc": "2.0", "id": 2, "result": {"friendbotUrl": "https://friendbot.stellar.org/", "passphrase": "Test SDF Network ; September 2015", "protocolVersion": 25}},
-  "latest_ledger": {"jsonrpc": "2.0", "id": 3, "result": {"id": "0000000000000000000000000000000000000000000000000000000000000000", "protocolVersion": 25, "sequence": 1650321}},
+  "contract_id": "CBLH6WBSMGS4QTTTZBTI3VM5NLFSWALR3ABE4QU3MAHVH2TBVQYL5LBI",
+  "health": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "status": "healthy",
+      "latestLedger": 6521376,
+      "latestLedgerCloseTime": "1798630542",
+      "oldestLedger": 6400417,
+      "oldestLedgerCloseTime": "1798025743",
+      "ledgerRetentionWindow": 120960
+    }
+  },
+  "network": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "friendbotUrl": "https://friendbot.stellar.org/",
+      "passphrase": "Test SDF Network ; September 2015",
+      "protocolVersion": 30
+    }
+  },
+  "latest_ledger": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "result": {
+      "id": "8b91019cda6cc8f07ad292c58cf3c28f59d207995c067a182ca4611eb23fb1b1",
+      "protocolVersion": 30,
+      "sequence": 6521376,
+      "closeTime": "1798630542"
+    }
+  },
   "reads": {
     "name": "\"SEP-50 Conformance Suite\"",
     "symbol": "\"SEP50\"",
     "balance": "1",
-    "owner_of": "\"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"",
-    "royalty_info": "[\"GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"500\"]"
+    "owner_of": "\"GB2RW3XUQLCHMOASWFEHZ5DDMLWURF6R6QADCP42YXJW72G5KTC3GGVJ\"",
+    "royalty_info": "[\"GB2RW3XUQLCHMOASWFEHZ5DDMLWURF6R6QADCP42YXJW72G5KTC3GGVJ\",\"500\"]"
   }
 }

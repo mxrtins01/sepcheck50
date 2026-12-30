@@ -2,8 +2,8 @@
 use super::{DynamicSep50Client, ScenarioActors};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[allow(clippy::mutable_key_type)] // `Address` keys compare by value; the Env is never mutated here.
 /// Verify global (`total_supply`, `get_token_id`) and owner (`get_owner_token_id`) bijection.
+#[allow(clippy::mutable_key_type)] // `Address` keys compare by value; the Env is never mutated here.
 pub(super) fn verify_enumeration_bijection(
     client: &DynamicSep50Client<'_>,
     actors: &ScenarioActors,
