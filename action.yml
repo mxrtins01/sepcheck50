@@ -18,7 +18,7 @@ inputs:
     required: false
     default: https://sep50.stellar.example/meta/
   version:
-    description: sepcheck50 version to install from crates.io. Empty builds the action's own checkout.
+    description: Release version to run (for example 0.1.0). Empty or matching the checked-out revision builds locally; other versions resolve from crates.io with git tag fallback.
     required: false
     default: ""
 
@@ -35,16 +35,24 @@ runs:
       run: rustup toolchain install 1.95.0 --profile minimal
 
     - name: Install sepcheck50
+      id: install
       shell: bash
       env:
         SEPCHECK50_VERSION: ${{ inputs.version }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
-        if [[ -n "$SEPCHECK50_VERSION" ]]; then
-          cargo +1.95.0 install sepcheck50 --locked --version "$SEPCHECK50_VERSION" --root "$RUNNER_TEMP/sepcheck50"
-        else
-          cargo +1.95.0 install --locked --path "$ACTION_PATH/crates/sepcheck50" --root "$RUNNER_TEMP/sepcheck50"
+        requested="${SEPCHECK50_VERSION#v}"
+        if [[ -n "$requested" && ! "$requested" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          echo "invalid sepcheck50 version: '$SEPCHECK50_VERSION'" >&2
+          exit 2
+        fi
+        local_version="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p;}' "$ACTION_PATH/Cargo.toml" | head -n1)"
+        if [[ -z "$requested" || "$requested" == "$local_version" ]]; then
+          cargo +1.95.0 install --locked --path "$ACTION_PATH" --root "$RUNNER_TEMP/sepcheck50"
+        elif ! cargo +1.95.0 install sepcheck50 --locked --version "$requested" --root "$RUNNER_TEMP/sepcheck50"; then
+          echo "::notice::sepcheck50 $requested not yet on crates.io; installing from release tag v$requested"
+          cargo +1.95.0 install --locked --git "https://github.com/mxrtins01/sepcheck50.git" --tag "v$requested" sepcheck50 --root "$RUNNER_TEMP/sepcheck50"
         fi
         echo "$RUNNER_TEMP/sepcheck50/bin" >> "$GITHUB_PATH"
 

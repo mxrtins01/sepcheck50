@@ -54,10 +54,34 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Add wasm target
         run: rustup target add wasm32v1-none
-      - name: Build reference contract
-        run: cargo build --locked --release --target wasm32v1-none -p ref-sep50
+      - name: Install Stellar CLI 30.1.0
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stellar-cli"
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$RUNNER_TEMP/stellar-cli.tar.gz"
+          echo "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b  $RUNNER_TEMP/stellar-cli.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/stellar-cli.tar.gz" -C "$RUNNER_TEMP/stellar-cli"
+          echo "$RUNNER_TEMP/stellar-cli" >> "$GITHUB_PATH"
+      - name: Verify pinned OpenZeppelin NFT examples
+        run: bash scripts/verify_oz_examples.sh
+      - name: Build reference contract and stage compliant batch
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target wasm32v1-none -p ref-sep50
+          mkdir -p "$RUNNER_TEMP/compliant-wasms"
+          cp target/wasm32v1-none/release/ref_sep50.wasm "$RUNNER_TEMP/compliant-wasms/"
+          for example in nft_enumerable nft_sequential_minting nft_access_control nft_consecutive; do
+            cp "target/oz-external/build/wasm32v1-none/release/${example}_example.wasm" "$RUNNER_TEMP/compliant-wasms/"
+          done
       - name: Run the action on the reference contract
         uses: ./
         with:
           wasm: target/wasm32v1-none/release/ref_sep50.wasm
           format: markdown
+      - name: Run the action on reference and compliant OpenZeppelin contracts
+        uses: ./
+        with:
+          wasm: ${{ runner.temp }}/compliant-wasms
+          format: markdown
+          version: 0.1.0

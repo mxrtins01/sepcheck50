@@ -1,11 +1,35 @@
+[package]
+name = "sepcheck50"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage = "https://github.com/mxrtins01/sepcheck50"
+documentation = "https://docs.rs/sepcheck50"
+description.workspace = true
+keywords.workspace = true
+categories.workspace = true
+exclude = [
+    ".cargo",
+    ".github",
+    "action.yml",
+    "contracts",
+    "crates",
+    "docs",
+    "rust-toolchain.toml",
+    "scripts",
+    "tests",
+]
+
 [workspace]
 resolver = "2"
 members = [
-    "crates/sepcheck50",
+    ".",
     "contracts/ref-sep50",
     "contracts/mutants",
 ]
-default-members = ["crates/sepcheck50", "contracts/ref-sep50"]
+default-members = [".", "contracts/ref-sep50"]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,6 +50,21 @@ soroban-sdk = "30.0.0"
 tempfile = "3"
 thiserror = "2.0"
 wasmparser = "0.224.1"
+
+[dependencies]
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+soroban-sdk = { workspace = true, features = ["testutils"] }
+thiserror = { workspace = true }
+wasmparser = { workspace = true }
+
+[dev-dependencies]
+num-bigint = "0.4"
+proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
+tempfile = { workspace = true }
+yaml-rust2 = "0.13"
 
 [profile.release]
 opt-level = "z"
